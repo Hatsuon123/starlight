@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>どこなまり？｜英語を7語読むだけで、AIが出身を当てる</title>
+<meta name="description" content="英単語を7つ声に出して読むだけ。発音のクセから、AIがあなたの出身を当てます。Read 7 English words and the AI guesses where you grew up.">
+<meta name="theme-color" content="#0b0f1a">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <span class="badge" data-t="proto"></span>
+    <div class="langs" id="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="ja">日本語</button>
+      <button type="button" data-lang="en">English</button>
+    </div>
+  </header>
+
+  <!-- 1. Intro -->
+  <section id="intro">
+    <h1 data-t="title"></h1>
+    <p class="tag" data-t="tagline"></p>
+    <div class="words" aria-hidden="true">three · four · six · seven · eight · ten · water</div>
+    <div class="card">
+      <h2 data-t="howTitle"></h2>
+      <ol>
+        <li data-t="how1"></li>
+        <li data-t="how2"></li>
+        <li data-t="how3"></li>
+      </ol>
+      <p class="note" data-t="honest"></p>
+    </div>
+    <p class="err" id="err" role="alert" hidden></p>
+    <button class="btn" id="go" type="button" data-t="start"></button>
+    <p class="note center" id="privacy"></p>
+  </section>
+
+  <!-- 2. Record the seven words -->
+  <section id="rec" hidden>
+    <div class="pips" id="pips" aria-hidden="true"></div>
+    <p class="count" id="count"></p>
+    <div class="stage">
+      <div class="ring" id="ring">
+        <div class="ring-in">
+          <span class="gloss" id="gloss"></span>
+          <span class="word" id="word" lang="en"></span>
+        </div>
+      </div>
+    </div>
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="note center" data-t="hint"></p>
+    <button class="link" id="back" type="button" data-t="back"></button>
+  </section>
+
+  <!-- 3. Thinking -->
+  <section id="think" hidden>
+    <div class="scanbox">
+      <canvas id="th-cv"></canvas>
+      <i class="scan"></i>
+    </div>
+    <p class="th-msg" id="th-msg" aria-live="polite"></p>
+    <p class="th-dots"><span data-t="thinking"></span><span class="dd"><i>.</i><i>.</i><i>.</i></span></p>
+    <p class="note center" data-t="skipHint"></p>
+  </section>
+
+  <!-- 4. Questions -->
+  <section id="ask" hidden>
+    <div class="card qcard">
+      <div class="qn" id="q-n"></div>
+      <div class="qq" id="q-q"></div>
+      <div class="qc" id="q-c"></div>
+      <div class="qo" id="q-o"></div>
+      <div class="qr" id="q-r" aria-live="polite"></div>
+    </div>
+    <button class="link" id="q-skip" type="button" data-t="toResult"></button>
+  </section>
+
+  <!-- 5. Result -->
+  <section id="result" hidden>
+    <div class="card verdict">
+      <div class="lbl" data-t="resLbl"></div>
+      <div class="flag" id="r-flag"></div>
+      <div class="big" id="r-big"></div>
+      <div class="score" id="r-score"></div>
+      <div class="rows" id="r-rows"></div>
+    </div>
+    <div class="card">
+      <h2 data-t="seen"></h2>
+      <ul class="tells" id="r-tells"></ul>
+      <h2 data-t="voiceprint"></h2>
+      <canvas id="r-cv" class="print"></canvas>
+    </div>
+    <div class="row">
+      <button class="btn hot" id="share" type="button" data-t="share"></button>
+      <button class="btn ghost" id="save" type="button" data-t="save"></button>
+    </div>
+    <button class="btn" id="again" type="button" data-t="again"></button>
+    <p class="note center" data-t="langNote"></p>
+    <p class="note center" id="privacy2"></p>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
