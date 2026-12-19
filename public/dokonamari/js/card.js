@@ -8,7 +8,7 @@ function colour(c, alpha = 1) {
   return `rgba(${m(0)},${m(1)},${m(2)},${alpha})`;
 }
 
-/** Draw the seven words as mirrored bars. Coordinates are in canvas pixels. */
+/** Draw each recording as mirrored bars. Coordinates are in canvas pixels. */
 export function paintPrint(g, meas, words, x, y, w, h, { labels = true, font = '12px system-ui, sans-serif', dim = '#9aa6c4' } = {}) {
   const gap = w * 0.02;
   const slot = (w - gap * (words.length - 1)) / words.length;

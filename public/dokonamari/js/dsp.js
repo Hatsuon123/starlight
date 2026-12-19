@@ -227,3 +227,101 @@ export function smooth(t, w) {
   }
   return out;
 }
+
+/* ---------- vowel resonances (formants) ---------- */
+
+/** Roots of a real monic polynomial z^p + a[1] z^(p-1) + ... + a[p] (Durand-Kerner). */
+function polyRoots(a, p) {
+  const zr = new Float64Array(p), zi = new Float64Array(p);
+  for (let k = 0; k < p; k++) {
+    const ang = (2 * Math.PI * k) / p + 0.4;
+    zr[k] = 0.9 * Math.cos(ang); zi[k] = 0.9 * Math.sin(ang);
+  }
+  for (let it = 0; it < 80; it++) {
+    let move = 0;
+    for (let k = 0; k < p; k++) {
+      // numerator: polynomial value at z_k (Horner)
+      let nr = 1, ni = 0;
+      for (let j = 1; j <= p; j++) {
+        const tr = nr * zr[k] - ni * zi[k] + a[j];
+        ni = nr * zi[k] + ni * zr[k];
+        nr = tr;
+      }
+      // denominator: product of (z_k - z_j)
+      let dr = 1, di = 0;
+      for (let j = 0; j < p; j++) {
+        if (j === k) continue;
+        const xr = zr[k] - zr[j], xi = zi[k] - zi[j];
+        const tr = dr * xr - di * xi;
+        di = dr * xi + di * xr;
+        dr = tr;
+      }
+      const den = dr * dr + di * di || 1e-30;
+      const qr = (nr * dr + ni * di) / den, qi = (ni * dr - nr * di) / den;
+      zr[k] -= qr; zi[k] -= qi;
+      move = Math.max(move, Math.abs(qr) + Math.abs(qi));
+    }
+    if (move < 1e-9) break;
+  }
+  return { zr, zi };
+}
+
+/**
+ * Resonance frequencies of the vocal tract for the frames flagged in `mask`
+ * (frame grid identical to frames()). Linear prediction on a band-limited
+ * copy; `ceiling` is the top of that band: about 5000 Hz suits low voices,
+ * 5500 Hz high ones. Returns Float32Arrays f1, f2, f3 in Hz (0 = not found).
+ */
+export function formantTrack(x, n, mask, ceiling = 5500) {
+  const FS = ceiling * 2;
+  const y = resample(x, SR, FS);
+  const hop = (HOP * FS) / SR; // 50 or 55 samples, an integer for both ceilings
+  const W = Math.round((WIN * FS) / SR);
+  const P = 10;
+  const f1 = new Float32Array(n), f2 = new Float32Array(n), f3 = new Float32Array(n);
+  const buf = new Float64Array(W);
+  const r = new Float64Array(P + 1);
+  const a = new Float64Array(P + 1), tmp = new Float64Array(P + 1);
+  for (let f = 0; f < n; f++) {
+    if (mask && !mask[f]) continue;
+    const o = Math.round(f * hop);
+    if (o + W > y.length) break;
+    for (let i = 0; i < W; i++) {
+      const pre = y[o + i] - 0.97 * (o + i > 0 ? y[o + i - 1] : 0);
+      buf[i] = pre * (0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (W - 1)));
+    }
+    for (let k = 0; k <= P; k++) {
+      let s = 0;
+      for (let i = k; i < W; i++) s += buf[i] * buf[i - k];
+      r[k] = s;
+    }
+    if (r[0] < 1e-10) continue;
+    r[0] *= 1.0001;
+    // Levinson-Durbin
+    a.fill(0); a[0] = 1;
+    let err = r[0];
+    let ok = true;
+    for (let i = 1; i <= P; i++) {
+      let acc = r[i];
+      for (let j = 1; j < i; j++) acc += a[j] * r[i - j];
+      const k = -acc / err;
+      for (let j = 1; j < i; j++) tmp[j] = a[j] + k * a[i - j];
+      for (let j = 1; j < i; j++) a[j] = tmp[j];
+      a[i] = k;
+      err *= 1 - k * k;
+      if (!(err > 0)) { ok = false; break; }
+    }
+    if (!ok) continue;
+    const { zr, zi } = polyRoots(a, P);
+    const cand = [];
+    for (let k = 0; k < P; k++) {
+      if (zi[k] <= 0.01) continue;
+      const hz = (Math.atan2(zi[k], zr[k]) * FS) / (2 * Math.PI);
+      const bw = (-Math.log(Math.hypot(zr[k], zi[k])) * FS) / Math.PI;
+      if (hz > 180 && hz < ceiling - 150 && bw < 600) cand.push(hz);
+    }
+    cand.sort((p, q) => p - q);
+    f1[f] = cand[0] || 0; f2[f] = cand[1] || 0; f3[f] = cand[2] || 0;
+  }
+  return { f1, f2, f3 };
+}

@@ -59,9 +59,10 @@ Check out [Starlight’s docs](https://starlight.astro.build/), read [the Astro 
 
 ## 🎙 どこなまり？ (prototype)
 
-`public/dokonamari/` is a small standalone page, served at `/dokonamari/`. The player reads seven English words aloud (`three, four, six, seven, eight, ten, water`) and the page guesses where they grew up from pronunciation habits, then asks for the real answer.
+`public/dokonamari/` is a small standalone page, served at `/dokonamari/`. The player reads six letters of the alphabet aloud (`A C H J R Z`) the way they say them in their own language, and the page guesses where they grew up from how the letters were read ("zee" / "zed" / "zetto" / "tsett" ...), then asks for the real answer.
 
 - Everything runs in the browser. No audio or results are sent anywhere unless `CONFIG.endpoint` in `public/dokonamari/js/config.js` is set (it is empty).
-- The judging is a hand-tuned rule set, not a trained model: it measures a handful of cues (th, s/sh, extra vowels, aspiration, r after vowels, f, the t in "water") and combines them with fixed weights.
-- It has been checked only against synthetic voices, not real speakers or real microphones. Treat the guesses as a party trick until it is tuned on real recordings.
-- `npm test` runs the signal-processing tests in `tests/`.
+- Judging has two steps. Each recording is reduced to about 35 numbers (syllables, hiss, vowel resonances, gaps) and compared with reference readings in `js/model.js`; then a hand-written table in `js/guess.js` (`READ`) says how people from each place usually read each letter.
+- `js/model.js` is generated (see `tools/dokonamari/`): the reference readings were fitted to synthetic text-to-speech voices, not to people. The table of who reads what is written from general knowledge. China, India, the Philippines, the Arabic-speaking countries, Canada and Ireland have no reference voices of their own.
+- It has been checked only against synthetic voices, not real speakers or real microphones, and it does not learn from the answers it collects. Treat the guesses as a party trick until it is tuned on real recordings.
+- `npm test` runs the engine tests in `tests/`.

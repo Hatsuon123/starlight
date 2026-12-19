@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>どこなまり？｜英語を7語読むだけで、AIが出身を当てる</title>
-<meta name="description" content="英単語を7つ声に出して読むだけ。発音のクセから、AIがあなたの出身を当てます。Read 7 English words and the AI guesses where you grew up.">
+<title>どこなまり？｜アルファベットを6文字読むだけで、AIが出身を当てる</title>
+<meta name="description" content="アルファベットを6文字、いつもの読み方で読むだけ。読み方のクセから、AIがあなたの出身を当てます。Read 6 letters of the alphabet and the AI guesses where you grew up.">
 <meta name="theme-color" content="#0b0f1a">
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -22,7 +22,7 @@
   <section id="intro">
     <h1 data-t="title"></h1>
     <p class="tag" data-t="tagline"></p>
-    <div class="words" aria-hidden="true">three · four · six · seven · eight · ten · water</div>
+    <div class="words" aria-hidden="true">A · C · H · J · R · Z</div>
     <div class="card">
       <h2 data-t="howTitle"></h2>
       <ol>
@@ -30,6 +30,7 @@
         <li data-t="how2"></li>
         <li data-t="how3"></li>
       </ol>
+      <p class="tip" data-t="native"></p>
       <p class="note" data-t="honest"></p>
     </div>
     <p class="err" id="err" role="alert" hidden></p>
@@ -37,7 +38,7 @@
     <p class="note center" id="privacy"></p>
   </section>
 
-  <!-- 2. Record the seven words -->
+  <!-- 2. Record the six letters -->
   <section id="rec" hidden>
     <div class="pips" id="pips" aria-hidden="true"></div>
     <p class="count" id="count"></p>
@@ -45,7 +46,7 @@
       <div class="ring" id="ring">
         <div class="ring-in">
           <span class="gloss" id="gloss"></span>
-          <span class="word" id="word" lang="en"></span>
+          <span class="word" id="word"></span>
         </div>
       </div>
     </div>
@@ -65,7 +66,7 @@
     <p class="note center" data-t="skipHint"></p>
   </section>
 
-  <!-- 4. Questions -->
+  <!-- 4. The guess, and the real answer -->
   <section id="ask" hidden>
     <div class="card qcard">
       <div class="qn" id="q-n"></div>

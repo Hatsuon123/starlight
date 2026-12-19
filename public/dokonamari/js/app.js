@@ -1,9 +1,9 @@
-// Screen flow: intro -> record seven words -> thinking -> questions -> result.
+// Screen flow: intro -> record six letters -> thinking -> question -> result.
 
 import { I18N, pickLang, countryName, countryInSentence, flag } from './i18n.js';
 import { Mic } from './recorder.js';
-import { WORDS, measure, tells, featureVector } from './analyze.js';
-import { infer, verdict, modelGuess, COUNTRY_REGION, regionOfCountry } from './guess.js';
+import { LETTERS, measure, featureVector } from './analyze.js';
+import { infer, verdict, readers, GROUPS, COUNTRY_REGION } from './guess.js';
 import { drawPrint, shareCard } from './card.js';
 import { CONFIG } from './config.js';
 
@@ -11,8 +11,8 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SCREENS = ['intro', 'rec', 'think', 'ask', 'result'];
 const RETRY_KEY = { novoice: 'reNovoice', noisy: 'reNoisy', short: 'reShort', long: 'reLong' };
-// Habits that mark English learned as a foreign language (drawn in the warm colour).
-const MARKED = new Set(['th_s', 'th_t', 'sh', 'ep', 'f_weak', 'vot_short']);
+const UNSURE = 0.35; // below this, the closest reading is shown with a question mark
+const FAINT = 0.12; // below this, no known reading fits at all
 
 let lang = pickLang();
 let T = I18N[lang];
@@ -25,11 +25,11 @@ const S = {
   tries: {},
   token: 0, // bumps whenever the current recording attempt is abandoned
   status: ['sayIt', ''],
-  tl: null, post: null, v: null, mg: null, keys: [],
-  thinkKey: null, wake: null, skipped: false,
-  stage: null, // which question is on screen: c | pick | m
+  post: null, v: null, order: [],
+  thinkLetter: null, wake: null, skipped: false,
+  stage: null, // which question is on screen: c | pick
   busy: false,
-  ans: { c: null, cHit: null, m: null, mHit: null },
+  ans: { c: null, cHit: null },
   sent: false,
 };
 
@@ -53,7 +53,7 @@ function applyLang() {
   $('privacy').textContent = priv;
   $('privacy2').textContent = priv;
   if (S.screen === 'rec') { renderWord(); setStatus(...S.status); }
-  if (S.screen === 'think' && S.thinkKey) $('th-msg').textContent = T.tell[S.thinkKey];
+  if (S.screen === 'think' && S.thinkLetter) $('th-msg').textContent = heardLine(S.thinkLetter, true);
   if (S.screen === 'ask' && !S.busy) renderQuestion();
   if (S.screen === 'result') renderResult();
 }
@@ -125,11 +125,10 @@ async function start() {
 }
 
 function renderWord() {
-  const w = WORDS[Math.min(S.idx, WORDS.length - 1)];
-  $('word').textContent = w;
-  $('gloss').textContent = T.gloss[w] || '';
-  $('count').textContent = T.wordN(Math.min(S.idx + 1, WORDS.length), WORDS.length);
-  $('pips').innerHTML = WORDS.map((_, i) => `<i class="${i < S.idx ? 'done' : i === S.idx ? 'now' : ''}"></i>`).join('');
+  $('word').textContent = LETTERS[Math.min(S.idx, LETTERS.length - 1)];
+  $('gloss').textContent = T.recHint;
+  $('count').textContent = T.wordN(Math.min(S.idx + 1, LETTERS.length), LETTERS.length);
+  $('pips').innerHTML = LETTERS.map((_, i) => `<i class="${i < S.idx ? 'done' : i === S.idx ? 'now' : ''}"></i>`).join('');
   $('back').disabled = S.idx === 0;
 }
 
@@ -142,10 +141,10 @@ function setStatus(key, cls) {
 
 async function runWord(statusKey = 'sayIt', warn = false) {
   const my = ++S.token;
-  if (S.idx >= WORDS.length) { finish(); return; }
+  if (S.idx >= LETTERS.length) { finish(); return; }
   renderWord();
   setStatus(statusKey, warn ? 'warn' : '');
-  await sleep(200); // let the tail of the previous word die away
+  await sleep(200); // let the tail of the previous letter die away
   if (my !== S.token || !S.mic) return;
   let rec;
   try {
@@ -154,7 +153,7 @@ async function runWord(statusKey = 'sayIt', warn = false) {
     return; // cancelled by "back" or by leaving the screen
   }
   if (my !== S.token) return;
-  const w = WORDS[S.idx];
+  const w = LETTERS[S.idx];
   const m = measure(w, rec.samples, rec.sampleRate);
   delete m.sk; // large frame data, no longer needed
   if (!m.ok) {
@@ -173,38 +172,46 @@ $('back').addEventListener('click', () => {
   if (S.idx === 0 || !S.mic) return;
   S.mic.cancel();
   S.idx--;
-  delete S.meas[WORDS[S.idx]];
-  S.tries[WORDS[S.idx]] = 0;
+  delete S.meas[LETTERS[S.idx]];
+  S.tries[LETTERS[S.idx]] = 0;
   runWord();
 });
 
 /* ---------- thinking ---------- */
 
-function salient(tl) {
-  const out = [];
-  if (tl.th) {
-    if (tl.th.s >= 0.6) out.push('th_s');
-    else if (tl.th.t >= 0.45) out.push('th_t');
-    else if (tl.th.th >= 0.75) out.push('th_ok');
+/** How a letter sounded, in words: "Z" sounded like "zed" (common in ...). */
+function heardLine(letter, long) {
+  const h = S.post.heard[letter];
+  if (!h || h.p < FAINT) return long ? T.heardUnknown(letter) : `${letter}  ${T.unknownReading}`;
+  const how = T.reading[letter][h.v] || h.v;
+  // Heard, but not clearly: name the closest reading with a question mark and leave it at that.
+  if (h.p < UNSURE && !long) return `${letter}  ${how}${T.unknownReading}`;
+  const gs = readers(letter, h.v);
+  let where = '';
+  if (gs.length && gs.length <= 3) where = gs.map((g) => (long ? countryInSentence : countryName)(GROUPS[g].cc, lang)).join(T.sep);
+  else if (gs.length) {
+    // Too many to list: name the region most of them are in.
+    const count = {};
+    for (const g of gs) count[GROUPS[g].region] = (count[GROUPS[g].region] || 0) + 1;
+    const [reg, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+    where = n * 2 >= gs.length ? T.andMore(T.regions[reg]) : T.manyPlaces;
   }
-  if (tl.sh && tl.sh.sh >= 0.6) out.push('sh');
-  if (tl.ep && tl.ep.count >= 1) out.push('ep');
-  if (tl.f && tl.f.weak >= 0.7) out.push('f_weak');
-  if (tl.vot) {
-    if (tl.vot.short >= 0.65) out.push('vot_short');
-    else if (tl.vot.long >= 0.75) out.push('vot_long');
-  }
-  if (tl.rh) {
-    if (tl.rh.r >= 0.7) out.push('rh');
-    else if (tl.rh.none >= 0.75) out.push('rh_none');
-  }
-  if (tl.flap) {
-    if (tl.flap.flap >= 0.7) out.push('flap');
-    else if (tl.flap.t >= 0.75) out.push('flap_t');
-  }
-  if (!out.length) out.push('plain');
-  // Most telling first.
-  return out.sort((a, b) => Number(MARKED.has(b)) - Number(MARKED.has(a)));
+  if (long) return T.heardAs(letter, how) + (where ? ' ' + T.heardWhere(where) : '');
+  return `${letter}  ${how}` + (where ? `  (${where})` : '');
+}
+
+/**
+ * Letters in the order worth talking about: readings that point at the guess
+ * come first, and among those the rarest ones (the real giveaways).
+ */
+function tellingOrder(post, v) {
+  const rank = (L) => {
+    const h = post.heard[L];
+    if (!h || h.p < UNSURE) return 999;
+    const gs = readers(L, h.v);
+    return (gs.includes(v.g) ? 0 : 100) + (gs.length || 50);
+  };
+  return Object.keys(post.heard).sort((a, b) => rank(a) - rank(b));
 }
 
 function pause(ms) {
@@ -224,29 +231,34 @@ async function finish() {
   S.token++;
   if (S.mic) { S.mic.close(); S.mic = null; }
   setLevel(0);
-  S.tl = tells(S.meas);
-  S.post = infer(S.tl);
+  S.post = infer(S.meas);
+  if (S.post.letters < 3) {
+    // Not enough came through to say anything.
+    show('intro');
+    $('err').textContent = T.tooFew;
+    $('err').hidden = false;
+    return;
+  }
   S.v = verdict(S.post);
-  S.keys = salient(S.tl);
-  S.mg = modelGuess(S.tl, S.keys.filter((k) => MARKED.has(k)).length);
-  if (location.hash === '#debug') console.log('dokonamari', JSON.stringify({ features: featureVector(S.meas, S.tl), groups: S.post.groups.slice(0, 5), verdict: S.v, model: S.mg }));
+  S.order = tellingOrder(S.post, S.v);
+  if (location.hash === '#debug') console.log('dokonamari', JSON.stringify({ features: featureVector(S.meas), heard: S.post.heard, groups: S.post.groups.slice(0, 5), verdict: S.v }));
   S.skipped = false;
-  S.thinkKey = null;
+  S.thinkLetter = null;
   $('th-msg').textContent = '';
   show('think');
-  drawPrint($('th-cv'), S.meas, WORDS);
+  drawPrint($('th-cv'), S.meas, LETTERS);
   await pause(600);
-  for (const key of S.keys.slice(0, 4)) {
+  for (const letter of S.order.filter((L) => S.post.heard[L].p >= UNSURE).slice(0, 4)) {
     if (S.skipped) break;
-    S.thinkKey = key;
+    S.thinkLetter = letter;
     const el = $('th-msg');
-    el.textContent = T.tell[key];
+    el.textContent = heardLine(letter, true);
     el.classList.remove('in');
     void el.offsetWidth; // restart the entrance animation
     el.classList.add('in');
     await pause(1900);
   }
-  S.thinkKey = null;
+  S.thinkLetter = null;
   startQuestions();
 }
 
@@ -266,7 +278,7 @@ function button(label, cls, onClick) {
 }
 
 function startQuestions() {
-  S.ans = { c: null, cHit: null, m: null, mHit: null };
+  S.ans = { c: null, cHit: null };
   S.stage = 'c';
   S.busy = false;
   show('ask');
@@ -274,27 +286,26 @@ function startQuestions() {
 }
 
 function renderQuestion() {
-  const total = S.mg ? 2 : 1;
   const o = $('q-o');
   o.innerHTML = '';
   $('q-r').textContent = '';
   $('q-r').className = 'qr';
   if (S.stage === 'c') {
     const name = guessName();
-    $('q-n').textContent = T.qN(1, total);
+    $('q-n').textContent = T.qLabel;
     $('q-q').textContent = S.v.kind === 'country' && S.v.p >= 0.55 ? T.qC(name) : T.qCu(name);
     $('q-c').textContent = T.conf(Math.round(S.v.p * 100));
     o.append(
       button(T.yes, 'hot', () => {
         S.ans.c = S.v.kind === 'country' ? S.v.cc : null;
         S.ans.cHit = true;
-        feedback(true, afterCountry);
+        feedback(true, showResult);
       }),
       button(T.no, '', () => { S.stage = 'pick'; renderQuestion(); }),
-      button(T.secret, 'ghost', () => { S.ans.cHit = null; afterCountry(); }),
+      button(T.secret, 'ghost', () => { S.ans.cHit = null; showResult(); }),
     );
   } else if (S.stage === 'pick') {
-    $('q-n').textContent = T.qN(1, total);
+    $('q-n').textContent = T.qLabel;
     $('q-q').textContent = T.pick;
     $('q-c').textContent = T.pickHint;
     const sel = document.createElement('select');
@@ -311,21 +322,11 @@ function renderQuestion() {
     const ok = button(T.pickOk, 'hot', () => {
       S.ans.c = sel.value;
       S.ans.cHit = false;
-      feedback(false, afterCountry);
+      feedback(false, showResult);
     });
     ok.disabled = true;
     sel.addEventListener('change', () => { ok.disabled = !sel.value; });
-    o.append(sel, ok, button(T.noAns, 'ghost', () => { S.ans.c = null; S.ans.cHit = false; afterCountry(); }));
-  } else if (S.stage === 'm') {
-    const us = S.mg.model === 'us';
-    $('q-n').textContent = T.qN(2, 2);
-    $('q-q').textContent = S.mg.p >= 0.7 ? (us ? T.qMus : T.qMgb) : (us ? T.qMusU : T.qMgbU);
-    $('q-c').textContent = T.conf(Math.round(S.mg.p * 100));
-    o.append(
-      button(T.yes, 'hot', () => { S.ans.m = S.mg.model; S.ans.mHit = true; feedback(true, showResult); }),
-      button(us ? T.mOtherGb : T.mOtherUs, '', () => { S.ans.m = us ? 'gb' : 'us'; S.ans.mHit = false; feedback(false, showResult); }),
-      button(T.mNo, 'ghost', () => { S.ans.m = 'none'; S.ans.mHit = null; showResult(); }),
-    );
+    o.append(sel, ok, button(T.noAns, 'ghost', () => { S.ans.c = null; S.ans.cHit = false; showResult(); }));
   }
 }
 
@@ -340,21 +341,15 @@ async function feedback(hit, next) {
   next();
 }
 
-function afterCountry() {
-  // The bonus question only makes sense for people who learned English as a
-  // foreign language.
-  const known = S.ans.c && S.ans.c !== 'other' ? regionOfCountry(S.ans.c) : null;
-  const region = known || (S.ans.cHit === false ? null : S.v.region);
-  if (S.mg && region !== 'eng') { S.stage = 'm'; renderQuestion(); } else showResult();
-}
-
 $('q-skip').addEventListener('click', () => { if (!S.busy) showResult(); });
 
 /* ---------- result ---------- */
 
-function score() {
-  const marks = [S.ans.cHit, S.ans.mHit].filter((v) => v !== null);
-  return { n: marks.length, c: marks.filter(Boolean).length };
+/** One line under the verdict: how the guess fared, or how sure it was. */
+function scoreLine() {
+  if (S.ans.cHit === true) return T.scoreHit;
+  if (S.ans.cHit === false) return T.scoreMiss;
+  return T.conf(Math.round(S.v.p * 100));
 }
 
 function truthName() {
@@ -372,10 +367,9 @@ function showResult() {
 
 function renderResult() {
   const name = guessName();
-  const { n, c } = score();
   $('r-flag').textContent = S.v.kind === 'country' ? flag(S.v.cc) : '';
   $('r-big').textContent = T.resC(name);
-  $('r-score').textContent = n ? T.score(c, n) : T.conf(Math.round(S.v.p * 100));
+  $('r-score').textContent = scoreLine();
 
   const rows = $('r-rows');
   rows.innerHTML = '';
@@ -399,38 +393,35 @@ function renderResult() {
     rows.append(r);
   };
   addRow(T.rowC, S.v.kind === 'country' ? countryName(S.v.cc, lang) : name, truthName(), S.ans.cHit);
-  if (S.mg && S.ans.m !== null) {
-    const label = { us: T.mUs, gb: T.mGb, none: T.mNo };
-    addRow(T.rowM, label[S.mg.model], label[S.ans.m], S.ans.mHit);
-  }
 
   const ul = $('r-tells');
   ul.innerHTML = '';
-  for (const key of S.keys) {
+  for (const letter of LETTERS) {
+    if (!S.post.heard[letter]) continue;
     const li = document.createElement('li');
-    li.textContent = T.tellShort[key];
-    if (!MARKED.has(key)) li.className = 'native';
+    li.textContent = heardLine(letter, false);
+    // Cool dot: a reading the guessed group really uses. Warm dot: one that surprised the AI.
+    const h = S.post.heard[letter];
+    if (h.p >= UNSURE && readers(letter, h.v).includes(S.v.g)) li.className = 'native';
     ul.append(li);
   }
-  drawPrint($('r-cv'), S.meas, WORDS);
+  drawPrint($('r-cv'), S.meas, LETTERS);
 }
 
 function shareText() {
-  const { n, c } = score();
-  return `${T.shareT(guessName())}${n ? ' ' + T.score(c, n) : ''} ${T.tag}`;
+  return `${T.shareT(guessName())}${S.ans.cHit === null ? '' : ' ' + scoreLine()} ${T.tag}`;
 }
 
 function cardBlob() {
-  const { n, c } = score();
   const canvas = shareCard({
     title: T.title,
     label: T.resLbl,
     verdictText: T.resC(guessName()),
     flagText: S.v.kind === 'country' ? flag(S.v.cc) : '',
-    sub: n ? T.score(c, n) : T.conf(Math.round(S.v.p * 100)),
-    tellLines: S.keys.map((k) => T.tellShort[k]),
+    sub: scoreLine(),
+    tellLines: S.order.filter((L) => S.post.heard[L].p >= UNSURE).map((L) => heardLine(L, false)),
     meas: S.meas,
-    words: WORDS,
+    words: LETTERS,
     footer: location.host + location.pathname.replace(/index\.html$/, ''),
   });
   return new Promise((res) => canvas.toBlob(res, 'image/png'));
@@ -475,14 +466,13 @@ $('save').addEventListener('click', async () => {
 /** Send the round to the learning backend, if one is configured. Never includes audio. */
 function submit() {
   if (!CONFIG.endpoint || S.sent) return;
-  const { n } = score();
-  if (!n) return; // only rounds with at least one answer teach the model anything
+  if (S.ans.cHit === null) return; // only rounds with an answer teach the model anything
   S.sent = true;
   const body = {
     v: CONFIG.version,
-    features: featureVector(S.meas, S.tl),
+    features: featureVector(S.meas),
+    heard: Object.fromEntries(Object.entries(S.post.heard).map(([L, h]) => [L, h.v])),
     guess: { kind: S.v.kind, group: S.v.g, country: S.v.cc, region: S.v.region, p: +S.v.p.toFixed(3) },
-    model: S.mg,
     answers: S.ans,
   };
   try {
@@ -495,8 +485,8 @@ function submit() {
 $('go').addEventListener('click', start);
 $('again').addEventListener('click', start);
 window.addEventListener('resize', () => {
-  if (S.screen === 'result') drawPrint($('r-cv'), S.meas, WORDS);
-  if (S.screen === 'think') drawPrint($('th-cv'), S.meas, WORDS);
+  if (S.screen === 'result') drawPrint($('r-cv'), S.meas, LETTERS);
+  if (S.screen === 'think') drawPrint($('th-cv'), S.meas, LETTERS);
 });
 
 applyLang();
