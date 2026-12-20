@@ -325,7 +325,7 @@ export function featureVector(meas) {
   for (const L of LETTERS) {
     const m = meas[L];
     if (!m || !m.ok) continue;
-    const o = { f0: Math.round(m.f0), f3: Math.round(m.f3), snr: Math.round(m.snr) };
+    const o = { f0: Math.round(m.f0), f3: Math.round(m.f3), f3n: m.f3n, snr: Math.round(m.snr) };
     for (const d of DIMS) {
       const v = m.ft[d.k];
       if (v != null) o[d.k] = Math.round(v * 10) / 10;

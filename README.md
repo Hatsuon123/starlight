@@ -61,8 +61,22 @@ Check out [Starlight’s docs](https://starlight.astro.build/), read [the Astro 
 
 `public/dokonamari/` is a small standalone page, served at `/dokonamari/`. The player reads six letters of the alphabet aloud (`A C H J R Z`) the way they say them in their own language, and the page guesses where they grew up from how the letters were read ("zee" / "zed" / "zetto" / "tsett" ...), then asks for the real answer.
 
-- Everything runs in the browser. No audio or results are sent anywhere unless `CONFIG.endpoint` in `public/dokonamari/js/config.js` is set (it is empty).
-- Judging has two steps. Each recording is reduced to about 35 numbers (syllables, hiss, vowel resonances, gaps) and compared with reference readings in `js/model.js`; then a hand-written table in `js/guess.js` (`READ`) says how people from each place usually read each letter.
-- `js/model.js` is generated (see `tools/dokonamari/`): the reference readings were fitted to synthetic text-to-speech voices, not to people. The table of who reads what is written from general knowledge. China, India, the Philippines, the Arabic-speaking countries, Canada and Ireland have no reference voices of their own.
-- It has been checked only against synthetic voices, not real speakers or real microphones, and it does not learn from the answers it collects. Treat the guesses as a party trick until it is tuned on real recordings.
-- `npm test` runs the engine tests in `tests/`.
+**How it guesses**
+
+- Each recording is reduced, in the browser, to about 35 numbers (syllables, hiss, vowel resonances, gaps) and compared with reference readings in `js/model.js`; a hand-written table in `js/guess.js` (`READ`) says how people from each place usually read each letter.
+- `js/model.js` is generated (see `tools/dokonamari/`): the reference readings were fitted to synthetic text-to-speech voices, not to people. The table of who reads what is written from general knowledge.
+
+**How it learns**
+
+- When a player says where they are from, the page sends the measured numbers and that answer to `/api/dokonamari`, a Netlify Function (`netlify/functions/dokonamari.mjs`) that stores them with Netlify Blobs. The recording itself never leaves the device, and no address or browser details are stored with a round.
+- The function keeps every round under `plays/` in the store `dokonamari`, and folds it into one summary (`state`): per country, a count and a sample of up to 80 players. Pages download that summary and use it (`js/learn.js`, `teach()` in `js/guess.js`) to correct three things: how real voices differ from the references overall, how each country really reads each letter, and who actually plays. A country missing from the table can be guessed once three people from it have played.
+- To switch learning off, set `CONFIG.endpoint` in `js/config.js` to `''`; nothing is then sent and the page says so. The same happens by itself wherever the function is not available. To make the game forget, delete the summary: `netlify blobs:delete dokonamari state`.
+- `node tools/dokonamari/simulate.mjs` rehearses this with the synthetic voices: guesses for unseen voices go from about 73% right with no earlier players to about 84% after roughly 150.
+
+**Limits**
+
+- It has been checked only against synthetic voices and Netlify's local tools: not real speakers, real microphones, or a live Netlify site.
+- Anyone can post a round, and a player can lie. Rounds are checked for shape and size and one answer weighs little, but there is no protection against deliberate flooding.
+- Countries that read the alphabet alike (Spain and Mexico, the UK and Australia) are told apart mostly by how many players each has had.
+
+`npm test` runs the tests in `tests/`.

@@ -3,7 +3,8 @@
 import { I18N, pickLang, countryName, countryInSentence, flag } from './i18n.js';
 import { Mic } from './recorder.js';
 import { LETTERS, measure, featureVector } from './analyze.js';
-import { infer, verdict, readers, GROUPS, COUNTRY_REGION } from './guess.js';
+import { infer, verdict, isHit, readers, GROUPS, COUNTRY_REGION } from './guess.js';
+import { readState, SIG } from './learn.js';
 import { drawPrint, shareCard } from './card.js';
 import { CONFIG } from './config.js';
 
@@ -29,8 +30,13 @@ const S = {
   thinkLetter: null, wake: null, skipped: false,
   stage: null, // which question is on screen: c | pick
   busy: false,
-  ans: { c: null, cHit: null },
+  ans: { c: null, cHit: null, said: null },
   sent: false,
+  // What earlier players have taught the game. `online` is null until the
+  // server has answered, then true or false; when false nothing is sent.
+  learned: null,
+  online: CONFIG.endpoint ? null : false,
+  taught: false, // this round was accepted by the server
 };
 
 /* ---------- language ---------- */
@@ -49,9 +55,11 @@ function applyLang() {
     b.classList.toggle('on', b.dataset.lang === lang);
     b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
   });
-  const priv = CONFIG.endpoint ? T.privacySend : T.privacyLocal;
+  const priv = S.online === false ? T.privacyLocal : T.privacySend;
   $('privacy').textContent = priv;
   $('privacy2').textContent = priv;
+  $('how3').textContent = S.online ? T.how3Learn : T.how3;
+  renderLearned();
   if (S.screen === 'rec') { renderWord(); setStatus(...S.status); }
   if (S.screen === 'think' && S.thinkLetter) $('th-msg').textContent = heardLine(S.thinkLetter, true);
   if (S.screen === 'ask' && !S.busy) renderQuestion();
@@ -70,6 +78,43 @@ function show(id) {
   for (const s of SCREENS) $(s).hidden = s !== id;
   S.screen = id;
   window.scrollTo(0, 0);
+}
+
+/* ---------- what earlier players taught the game ---------- */
+
+function renderLearned() {
+  const el = $('learned');
+  el.hidden = !S.online;
+  if (S.online) {
+    const k = S.learned;
+    if (!k || !k.plays) el.textContent = T.learnedNone;
+    else {
+      // A hit rate over a handful of players says nothing; wait for a few dozen.
+      el.textContent = T.learnedN(k.plays) + (k.recentN >= 30 ? ' ' + T.learnedRate(k.recentN, Math.round((100 * k.recentHits) / k.recentN)) : '');
+    }
+  }
+  $('r-learn').hidden = !S.taught;
+  $('r-learn').textContent = T.taught;
+}
+
+async function loadLearned() {
+  if (!CONFIG.endpoint) return;
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 6000);
+    const res = await fetch(CONFIG.endpoint, { signal: ctl.signal, headers: { accept: 'application/json' } });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(String(res.status));
+    const state = await res.json();
+    if (!state || typeof state !== 'object' || !('plays' in state)) throw new Error('not the learning server');
+    S.learned = readState(state); // null if it was gathered by another version of the page
+    S.online = true;
+    // Digest the examples now, while the player reads the intro, not mid-game.
+    if (S.learned) setTimeout(() => { try { infer({}, undefined, undefined, S.learned); } catch (e) { S.learned = null; } }, 400);
+  } catch (e) {
+    S.online = false; // no server here (or offline): play on built-in knowledge, send nothing
+  }
+  applyLang();
 }
 
 let toastTimer = 0;
@@ -231,7 +276,7 @@ async function finish() {
   S.token++;
   if (S.mic) { S.mic.close(); S.mic = null; }
   setLevel(0);
-  S.post = infer(S.meas);
+  S.post = infer(S.meas, undefined, undefined, S.learned);
   if (S.post.letters < 3) {
     // Not enough came through to say anything.
     show('intro');
@@ -278,7 +323,8 @@ function button(label, cls, onClick) {
 }
 
 function startQuestions() {
-  S.ans = { c: null, cHit: null };
+  S.ans = { c: null, cHit: null, said: null };
+  S.taught = false;
   S.stage = 'c';
   S.busy = false;
   show('ask');
@@ -297,17 +343,19 @@ function renderQuestion() {
     $('q-c').textContent = T.conf(Math.round(S.v.p * 100));
     o.append(
       button(T.yes, 'hot', () => {
+        S.ans.said = 'yes';
         S.ans.c = S.v.kind === 'country' ? S.v.cc : null;
         S.ans.cHit = true;
-        feedback(true, showResult);
+        // Right about the region: ask which country, so the AI can learn it.
+        feedback(true, S.v.kind === 'country' ? showResult : () => { S.stage = 'pick'; renderQuestion(); });
       }),
-      button(T.no, '', () => { S.stage = 'pick'; renderQuestion(); }),
+      button(T.no, '', () => { S.ans.said = 'no'; S.ans.cHit = false; S.stage = 'pick'; renderQuestion(); }),
       button(T.secret, 'ghost', () => { S.ans.cHit = null; showResult(); }),
     );
   } else if (S.stage === 'pick') {
     $('q-n').textContent = T.qLabel;
-    $('q-q').textContent = T.pick;
-    $('q-c').textContent = T.pickHint;
+    $('q-q').textContent = S.ans.said === 'yes' ? T.pickWhich : T.pick;
+    $('q-c').textContent = S.ans.said === 'yes' ? T.pickWhichHint : T.pickHint;
     const sel = document.createElement('select');
     sel.setAttribute('aria-label', T.pick);
     const ph = new Option(T.pickPh, '');
@@ -321,12 +369,13 @@ function renderQuestion() {
     sel.add(new Option(T.other, 'other'));
     const ok = button(T.pickOk, 'hot', () => {
       S.ans.c = sel.value;
-      S.ans.cHit = false;
-      feedback(false, showResult);
+      // Judge by the country named (it may be the very one that was guessed).
+      if (sel.value !== 'other') S.ans.cHit = isHit(S.v, sel.value);
+      if (S.ans.said === 'yes') showResult(); else feedback(S.ans.cHit, showResult);
     });
     ok.disabled = true;
     sel.addEventListener('change', () => { ok.disabled = !sel.value; });
-    o.append(sel, ok, button(T.noAns, 'ghost', () => { S.ans.c = null; S.ans.cHit = false; showResult(); }));
+    o.append(sel, ok, button(T.noAns, 'ghost', () => { S.ans.c = null; showResult(); }));
   }
 }
 
@@ -463,20 +512,23 @@ $('save').addEventListener('click', async () => {
   toast(T.saved);
 });
 
-/** Send the round to the learning backend, if one is configured. Never includes audio. */
-function submit() {
-  if (!CONFIG.endpoint || S.sent) return;
-  if (S.ans.cHit === null) return; // only rounds with an answer teach the model anything
+/** Send the answered round to the learning server, if there is one. Never includes audio. */
+async function submit() {
+  if (!S.online || S.sent) return;
+  if (!S.ans.said) return; // only rounds with an answer teach the AI anything
   S.sent = true;
   const body = {
-    v: CONFIG.version,
-    features: featureVector(S.meas),
-    heard: Object.fromEntries(Object.entries(S.post.heard).map(([L, h]) => [L, h.v])),
-    guess: { kind: S.v.kind, group: S.v.g, country: S.v.cc, region: S.v.region, p: +S.v.p.toFixed(3) },
-    answers: S.ans,
+    sig: SIG,
+    said: S.ans.said,
+    answer: S.ans.c,
+    guess: { kind: S.v.kind, cc: S.v.cc, region: S.v.region, p: +S.v.p.toFixed(3) },
+    letters: featureVector(S.meas),
   };
   try {
-    fetch(CONFIG.endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+    const res = await fetch(CONFIG.endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+    if (!res.ok) return;
+    S.taught = true;
+    renderLearned();
   } catch (e) { /* offline: the round is simply not recorded */ }
 }
 
@@ -490,3 +542,4 @@ window.addEventListener('resize', () => {
 });
 
 applyLang();
+loadLearned();

@@ -60,6 +60,7 @@ ol li { margin: 6px 0; }
 ol li::marker { color: var(--warm); font-weight: 700; }
 .note { font-size: 13px; color: var(--dim); margin: 12px 0 0; }
 .center { text-align: center; }
+.learned { color: var(--cool); }
 .err { color: var(--bad); font-size: 14px; background: rgba(255, 139, 139, 0.1); border: 1px solid rgba(255, 139, 139, 0.4); border-radius: 12px; padding: 10px 14px; }
 
 .btn { display: block; width: 100%; font: inherit; font-size: 17px; font-weight: 800; color: var(--bg); background: var(--ink); border: 0; border-radius: 14px; padding: 15px 16px; margin: 12px 0; cursor: pointer; text-align: center; }

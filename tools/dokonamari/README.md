@@ -9,3 +9,7 @@
 `VARMAP` in `fit.mjs` says which clip stands for which reading. Recordings of real people can be added the same way: name them `{set}_{speaker}_{take}_{key}.mp3`, map the set and key to a reading, measure, fit.
 
 Which country reads a letter which way is not fitted at all: that is the hand-written `READ` table in `public/dokonamari/js/guess.js`.
+
+## Rehearsing the learning
+
+`node tools/dokonamari/simulate.mjs` checks that the game gets better as people play, using the same measurements: some voices are held back as new players, the rest "play first" and say where they are from. Options stand in for what real use may bring: `--shift 2` (players who sound unlike the references across the board), `--liars 0.15` (wrong answers), `--unknown` (a country the table does not know), or a file of measurements taken under other conditions as the first argument. `lib.mjs` holds what `fit.mjs` and `simulate.mjs` share.
